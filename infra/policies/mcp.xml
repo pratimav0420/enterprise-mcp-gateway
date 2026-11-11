@@ -1,0 +1,54 @@
+<policies>
+  <inbound>
+    <set-variable name="required-role" value="Tools.Invoke" />
+    <base />
+    <rate-limit-by-key calls="{{mcp-rate-limit}}" renewal-period="60" counter-key="@(&quot;mcp:&quot; + ((Jwt)context.Variables[&quot;caller&quot;]).Claims.GetValueOrDefault(&quot;oid&quot;, &quot;&quot;))" />
+    <choose>
+      <when condition="@(context.Request.Method == &quot;POST&quot;)">
+        <set-variable name="mcp-method" value="@{
+          try {
+            var body = context.Request.Body.As&lt;JToken&gt;(preserveContent: true);
+            if (body.Type != JTokenType.Object) { return &quot;__invalid__&quot;; }
+            if (body[&quot;method&quot;]?.Type != JTokenType.String) { return &quot;__invalid__&quot;; }
+            return (string)body[&quot;method&quot;] ?? &quot;__invalid__&quot;;
+          } catch (Newtonsoft.Json.JsonReaderException) { return &quot;__invalid__&quot;; }
+        }" />
+        <choose>
+          <when condition="@(!new [] { &quot;initialize&quot;, &quot;notifications/initialized&quot;, &quot;ping&quot;, &quot;tools/list&quot;, &quot;tools/call&quot; }.Contains((string)context.Variables[&quot;mcp-method&quot;]))">
+            <return-response><set-status code="400" reason="Unsupported or malformed MCP request" /></return-response>
+          </when>
+          <when condition="@((string)context.Variables[&quot;mcp-method&quot;] == &quot;tools/call&quot;)">
+            <set-variable name="mcp-tool" value="@{
+              var parameters = context.Request.Body.As&lt;JObject&gt;(preserveContent: true)[&quot;params&quot;];
+              if (parameters == null || parameters.Type != JTokenType.Object) { return &quot;&quot;; }
+              var name = parameters[&quot;name&quot;];
+              return name != null &amp;&amp; name.Type == JTokenType.String ? (string)name : &quot;&quot;;
+            }" />
+            <choose>
+              <when condition="@(!&quot;{{allowed-tools}}&quot;.Split(',').Contains((string)context.Variables[&quot;mcp-tool&quot;]))">
+                <set-variable name="mcp-denial-body" value="@{
+                  var request = context.Request.Body.As&lt;JObject&gt;(preserveContent: true);
+                  return new JObject(new JProperty(&quot;jsonrpc&quot;, &quot;2.0&quot;), new JProperty(&quot;id&quot;, request[&quot;id&quot;]), new JProperty(&quot;error&quot;, new JObject(new JProperty(&quot;code&quot;, -32003), new JProperty(&quot;message&quot;, &quot;Tool not permitted by gateway policy&quot;)))).ToString();
+                }" />
+                <return-response>
+                  <set-status code="403" reason="MCP tool is not permitted" />
+                  <set-header name="Content-Type" exists-action="override"><value>application/json</value></set-header>
+                  <set-body>@((string)context.Variables["mcp-denial-body"])</set-body>
+                </return-response>
+              </when>
+            </choose>
+          </when>
+        </choose>
+      </when>
+    </choose>
+    <set-header name="Authorization" exists-action="delete" />
+    <set-header name="api-key" exists-action="delete" />
+    <set-header name="Ocp-Apim-Subscription-Key" exists-action="delete" />
+    <set-query-parameter name="api-key" exists-action="delete" />
+    <set-backend-service backend-id="learn-backend" />
+    <rewrite-uri template="/api/mcp" copy-unmatched-params="false" />
+  </inbound>
+  <backend><forward-request timeout="95" buffer-response="false" /></backend>
+  <outbound><base /></outbound>
+  <on-error><base /></on-error>
+</policies>

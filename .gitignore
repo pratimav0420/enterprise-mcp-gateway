@@ -1,0 +1,13 @@
+.venv*/
+.local/
+__pycache__/
+.ipynb_checkpoints/
+*.pyc
+.azure/*
+!.azure/deployment-plan.md
+.env
+.env.*
+*.pem
+*.pfx
+*.p12
+*.key

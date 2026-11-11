@@ -1,0 +1,6 @@
+ApiManagementGatewayLogs
+| where ApiId in~ ("learn-mcp", "learn-mcp-public") or ApiId endswith "/learn-mcp" or ApiId endswith "/learn-mcp-public"
+| project TimeGenerated, ApiId, OperationId, ResponseCode, BackendResponseCode,
+    TotalTime, CallerIpAddress, CorrelationId,
+    TraceRecords = column_ifexists("TraceRecords", dynamic(null))
+| order by TimeGenerated asc

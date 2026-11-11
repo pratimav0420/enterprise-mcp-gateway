@@ -1,0 +1,36 @@
+<fragment>
+  <ip-filter action="allow">
+    <address>{{operator-ip}}</address>
+    <address-range from="{{agent-subnet-start}}" to="{{agent-subnet-end}}" />
+  </ip-filter>
+  <validate-azure-ad-token tenant-id="{{tenant-id}}" header-name="Authorization" failed-validation-httpcode="401" failed-validation-error-message="Invalid gateway credential" output-token-variable-name="caller">
+    <audiences><audience>{{gateway-audience}}</audience></audiences>
+    <required-claims>
+      <claim name="oid" match="any">
+        <value>{{project-principal}}</value>
+        <value>{{operator-principal}}</value>
+      </claim>
+    </required-claims>
+  </validate-azure-ad-token>
+  <choose>
+    <when condition="@{
+      var token = (Jwt)context.Variables[&quot;caller&quot;];
+      var oid = token.Claims.GetValueOrDefault(&quot;oid&quot;, &quot;&quot;);
+      var role = context.Variables.GetValueOrDefault&lt;string&gt;(&quot;required-role&quot;, &quot;&quot;);
+      if (String.IsNullOrEmpty(role)) { return true; }
+      if (oid == &quot;{{project-principal}}&quot;) {
+        return !token.Claims.ContainsKey(&quot;roles&quot;) || !token.Claims[&quot;roles&quot;].Contains(role);
+      }
+      return !token.Claims.GetValueOrDefault(&quot;scp&quot;, &quot;&quot;).Split(' ').Contains(&quot;access_as_user&quot;);
+    }">
+      <return-response>
+        <set-status code="403" reason="Principal is not authorized for this route" />
+      </return-response>
+    </when>
+  </choose>
+  <trace source="enterprise-gateway" severity="information">
+    <message>Authorized gateway request</message>
+    <metadata name="caller-oid" value="@(((Jwt)context.Variables[&quot;caller&quot;]).Claims.GetValueOrDefault(&quot;oid&quot;, &quot;&quot;))" />
+    <metadata name="route-permission" value="@((string)context.Variables[&quot;required-role&quot;])" />
+  </trace>
+</fragment>
