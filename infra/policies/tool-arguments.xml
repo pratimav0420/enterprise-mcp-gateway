@@ -1,0 +1,39 @@
+<fragment>
+  <choose>
+    <when condition="@(context.Request.Method == &quot;POST&quot; &amp;&amp; (string)context.Variables[&quot;mcp-method&quot;] == &quot;tools/call&quot;)">
+      <set-variable name="argument-error" value="@{
+        var args = context.Request.Body.As&lt;JObject&gt;(preserveContent: true)[&quot;params&quot;]?[&quot;arguments&quot;];
+        if (args == null || args.Type != JTokenType.Object) { return &quot;arguments must be an object&quot;; }
+        var query = args[&quot;query&quot;];
+        if (query == null || query.Type != JTokenType.String) { return &quot;query must be a string&quot;; }
+        var text = (string)query;
+        if (String.IsNullOrWhiteSpace(text)) { return &quot;query must not be empty or whitespace&quot;; }
+        if (text.Length &gt; 500) { return &quot;query must contain at most 500 UTF-16 code units&quot;; }
+        return &quot;&quot;;
+      }" />
+      <choose>
+        <when condition="@(!String.IsNullOrEmpty((string)context.Variables[&quot;argument-error&quot;]))">
+          <set-variable name="argument-denial-body" value="@{
+            var request = context.Request.Body.As&lt;JObject&gt;(preserveContent: true);
+            return new JObject(new JProperty(&quot;jsonrpc&quot;, &quot;2.0&quot;),
+              new JProperty(&quot;id&quot;, request[&quot;id&quot;]),
+              new JProperty(&quot;error&quot;, new JObject(
+                new JProperty(&quot;code&quot;, -32602),
+                new JProperty(&quot;message&quot;, (string)context.Variables[&quot;argument-error&quot;]),
+                new JProperty(&quot;data&quot;, new JObject(new JProperty(&quot;source&quot;, &quot;apim-tool-argument-policy&quot;)))))).ToString();
+          }" />
+          <trace source="enterprise-argument-policy" severity="information">
+            <message>Tool arguments rejected before backend forwarding</message>
+            <metadata name="reason" value="@((string)context.Variables[&quot;argument-error&quot;])" />
+            <metadata name="rpc-id" value="@(context.Request.Body.As&lt;JObject&gt;(preserveContent: true)[&quot;id&quot;].ToString())" />
+          </trace>
+          <return-response>
+            <set-status code="400" reason="MCP tool arguments rejected" />
+            <set-header name="Content-Type" exists-action="override"><value>application/json</value></set-header>
+            <set-body>@((string)context.Variables["argument-denial-body"])</set-body>
+          </return-response>
+        </when>
+      </choose>
+    </when>
+  </choose>
+</fragment>
